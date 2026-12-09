@@ -1,0 +1,1370 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0B0D14" />
+  <title>CutStudio IA — Détourage 100% Local</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- JSZip pour l'export en lot (.zip) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: 'Inter', sans-serif;
+      overscroll-behavior-y: none;
+    }
+    /* Damier de transparence façon studio photo */
+    .checkerboard {
+      background-color: #181B26;
+      background-image:
+        linear-gradient(45deg, #222636 25%, transparent 25%),
+        linear-gradient(-45deg, #222636 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #222636 75%),
+        linear-gradient(-45deg, transparent 75%, #222636 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+    html:not(.dark) .checkerboard {
+      background-color: #F1F5F9;
+      background-image:
+        linear-gradient(45deg, #E2E8F0 25%, transparent 25%),
+        linear-gradient(-45deg, #E2E8F0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #E2E8F0 75%),
+        linear-gradient(-45deg, transparent 75%, #E2E8F0 75%);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .drop-active {
+      border-color: #8B5CF6 !important;
+      background-color: rgba(139, 92, 246, 0.10) !important;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-[#0B0D14] dark:text-slate-100 min-h-screen transition-colors duration-200 flex flex-col">
+
+  <!-- ==================== TOP HEADER ==================== -->
+  <header class="sticky top-0 z-30 bg-white/90 dark:bg-[#0E111B]/90 backdrop-blur-xl border-b border-slate-200 dark:border-white/10">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <!-- Logo & Title -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-600 flex items-center justify-center shadow-lg shadow-violet-500/25 shrink-0">
+          <i data-lucide="scissors" class="w-5 h-5 text-white"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight truncate">CutStudio IA</h1>
+            <span class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+              100% Local • Sans clé API
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Détourage IA dans ton navigateur • Privé &amp; illimité</p>
+        </div>
+      </div>
+
+      <!-- Right Actions -->
+      <div class="flex items-center gap-2">
+        <!-- Qualité du modèle IA -->
+        <select id="model-quality" onchange="updateModelQuality(this.value)" class="hidden sm:block text-xs rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 px-3 py-2 outline-none focus:border-violet-500 cursor-pointer" title="Qualité du modèle IA">
+          <option value="isnet_fp16" selected>Haute précision (~80 Mo)</option>
+          <option value="isnet_quint8">Rapide (~40 Mo)</option>
+          <option value="isnet">Ultra (~160 Mo)</option>
+        </select>
+
+        <!-- Bouton Ajouter images -->
+        <label class="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm transition">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Ajouter</span>
+          <input id="header-file-input" type="file" accept="image/*" multiple class="hidden" onchange="handleFilesInput(event)" />
+        </label>
+
+        <!-- Theme toggle -->
+        <button onclick="toggleTheme()" class="p-2 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 hover:border-violet-400 transition" title="Thème clair / sombre">
+          <i id="theme-icon" data-lucide="sun" class="w-4 h-4 text-slate-600 dark:text-slate-300"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN WORKSPACE ==================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-5 flex flex-col gap-5">
+
+    <!-- EMPTY STATE / DROPZONE -->
+    <section id="empty-dropzone" class="flex-1 flex flex-col items-center justify-center min-h-[68vh]">
+      <div id="drop-card" onclick="document.getElementById('main-file-input').click()" class="w-full max-w-2xl rounded-3xl border-2 border-dashed border-slate-300 dark:border-white/15 bg-white dark:bg-[#12151E] hover:border-violet-500 dark:hover:border-violet-400 p-8 sm:p-12 text-center cursor-pointer transition-all duration-200 space-y-5 shadow-sm">
+        <input id="main-file-input" type="file" accept="image/*" multiple class="hidden" onchange="handleFilesInput(event)" />
+
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-500">
+          <i data-lucide="image-plus" class="w-8 h-8"></i>
+        </div>
+
+        <div class="space-y-2">
+          <h2 class="text-xl sm:text-2xl font-bold tracking-tight">Glisse tes photos ici pour enlever le fond</h2>
+          <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+            PNG, JPG, WebP — une image ou un lot entier. Tu peux aussi coller directement une capture d'écran avec <kbd class="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-white/10 font-mono text-[11px]">Cmd / Ctrl + V</kbd>.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <span class="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-md shadow-violet-600/25">
+            <i data-lucide="upload" class="w-4 h-4"></i> Choisir des images
+          </span>
+        </div>
+
+        <div class="pt-4 border-t border-slate-200 dark:border-white/10 grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+          <div class="flex items-center justify-center gap-1.5">
+            <i data-lucide="shield-check" class="w-4 h-4 text-emerald-500 shrink-0"></i>
+            <span>Zéro serveur, 100% privé</span>
+          </div>
+          <div class="flex items-center justify-center gap-1.5">
+            <i data-lucide="brush" class="w-4 h-4 text-violet-400 shrink-0"></i>
+            <span>Pinceau Restaurer / Effacer</span>
+          </div>
+          <div class="flex items-center justify-center gap-1.5">
+            <i data-lucide="layers" class="w-4 h-4 text-fuchsia-400 shrink-0"></i>
+            <span>Mode lot + export .ZIP</span>
+          </div>
+        </div>
+      </div>
+
+      <p class="text-[11px] text-slate-400 mt-4 text-center max-w-lg">
+        Au tout premier détourage, ton navigateur télécharge le modèle IA une seule fois en cache (~80 Mo en Haute précision), puis tout tourne hors-ligne.
+      </p>
+    </section>
+
+    <!-- STUDIO EDITOR (VISIBLE ONCE AT LEAST 1 IMAGE IS LOADED) -->
+    <section id="studio-workspace" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- LEFT / CENTER: CANVAS & COMPARE STAGE -->
+      <div class="lg:col-span-8 space-y-3">
+
+        <!-- Top Toolbar over Canvas -->
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-[#12151E] border border-slate-200 dark:border-white/10 rounded-2xl px-3.5 py-2.5">
+          <div class="flex items-center gap-2 min-w-0">
+            <span id="active-filename" class="text-xs font-semibold truncate max-w-[150px] sm:max-w-[220px]">image.png</span>
+            <span id="active-dimensions" class="text-[11px] font-mono text-slate-400 shrink-0"></span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="btn-tool-restore" onclick="setBrushTool('restore')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-emerald-500/15 border border-slate-200 dark:border-white/10 text-xs font-medium flex items-center gap-1.5 transition" title="Pinceau Restaurer (remettre une zone coupée)">
+              <i data-lucide="brush" class="w-3.5 h-3.5 text-emerald-400"></i>
+              <span>Restaurer +</span>
+            </button>
+            <button id="btn-tool-erase" onclick="setBrushTool('erase')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-rose-500/15 border border-slate-200 dark:border-white/10 text-xs font-medium flex items-center gap-1.5 transition" title="Pinceau Effacer (retirer un bout de fond)">
+              <i data-lucide="eraser" class="w-3.5 h-3.5 text-rose-400"></i>
+              <span>Effacer −</span>
+            </button>
+            <button id="btn-toggle-compare" onclick="toggleCompareMode()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-violet-500/15 border border-slate-200 dark:border-white/10 text-xs font-medium flex items-center gap-1.5 transition" title="Activer/désactiver le comparateur Avant/Après">
+              <i data-lucide="columns-2" class="w-3.5 h-3.5 text-violet-400"></i>
+              <span id="compare-btn-label">Avant / Après</span>
+            </button>
+            <button onclick="reprocessCurrentItem()" class="p-1.5 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-violet-500/15 border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-300 transition" title="Relancer le détourage IA">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            </button>
+            <button onclick="removeCurrentItem()" class="p-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 transition" title="Retirer cette image">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Retouch Brush Bar (visible uniquement en mode Restaurer / Effacer) -->
+        <div id="brush-toolbar" class="hidden flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#151926] border border-violet-500/35 rounded-2xl px-3.5 py-2.5 text-xs shadow-sm">
+          <div class="flex flex-wrap items-center gap-4">
+            <span id="brush-mode-badge" class="font-semibold text-emerald-400 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span> Mode Restaurer
+            </span>
+            <label class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-300">
+              <span>Taille</span>
+              <input id="brush-size-range" type="range" min="10" max="150" value="44" oninput="updateBrushSize(this.value)" class="w-24 accent-violet-500" />
+              <span id="brush-size-label" class="font-mono w-9">44px</span>
+            </label>
+            <label class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-300">
+              <span>Douceur</span>
+              <input id="brush-soft-range" type="range" min="0" max="100" value="35" oninput="updateBrushSoftness(this.value)" class="w-20 accent-violet-500" />
+            </label>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="btn-brush-undo" onclick="undoBrushStroke()" disabled class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-white/10 disabled:opacity-35 text-[11px] font-medium flex items-center gap-1 transition" title="Annuler le dernier coup (Cmd+Z)">
+              <i data-lucide="undo-2" class="w-3.5 h-3.5"></i> Annuler
+            </button>
+            <button onclick="resetBrushMask()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-rose-500/15 text-[11px] text-slate-500 dark:text-slate-300 hover:text-rose-400 transition" title="Revenir au détourage IA d'origine">
+              Réinitialiser
+            </button>
+            <button onclick="setBrushTool('none')" class="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-semibold transition">
+              Terminer
+            </button>
+          </div>
+        </div>
+
+        <!-- Stage Container -->
+        <div class="relative rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12151E] p-3 sm:p-4 flex items-center justify-center min-h-[360px] sm:min-h-[500px] overflow-hidden shadow-sm">
+          <!-- Processing Overlay -->
+          <div id="processing-overlay" class="hidden absolute inset-0 z-20 bg-slate-950/75 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center space-y-3">
+            <div class="w-12 h-12 rounded-2xl bg-violet-500/20 border border-violet-400/40 flex items-center justify-center">
+              <i data-lucide="loader-2" class="w-6 h-6 text-violet-400 animate-spin"></i>
+            </div>
+            <div class="space-y-1 max-w-xs w-full">
+              <p id="progress-title" class="text-sm font-semibold text-white">Détourage IA en cours...</p>
+              <p id="progress-sub" class="text-[11px] text-slate-300">Initialisation du moteur local</p>
+              <div class="w-full h-2 rounded-full bg-white/10 overflow-hidden mt-2">
+                <div id="progress-bar" class="h-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all duration-200" style="width: 12%;"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Compare & Paint Stage -->
+          <div id="compare-stage" class="relative inline-block max-w-full max-h-[62vh] rounded-2xl overflow-hidden checkerboard select-none shadow-2xl" style="touch-action: none;">
+            <!-- Result Canvas (After) -->
+            <canvas id="result-canvas" class="block max-w-full max-h-[62vh] w-auto h-auto object-contain"></canvas>
+
+            <!-- Badge APRÈS -->
+            <span id="badge-after" class="hidden absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-violet-600/90 text-white text-[10px] font-bold uppercase tracking-wider pointer-events-none shadow">Après</span>
+
+            <!-- Original Image Overlay (Before, clipped by comparePos) -->
+            <div id="before-layer" class="hidden absolute inset-0 pointer-events-none" style="clip-path: inset(0 50% 0 0);">
+              <img id="before-img" alt="Original" class="w-full h-full object-contain block" />
+              <span class="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-slate-900/85 text-white text-[10px] font-bold uppercase tracking-wider shadow">Avant</span>
+            </div>
+
+            <!-- Draggable divider -->
+            <div id="compare-divider" class="hidden absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_12px_rgba(0,0,0,0.8)] pointer-events-none" style="left: 50%;">
+              <div class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white text-slate-900 shadow-xl flex items-center justify-center border-2 border-violet-500">
+                <i data-lucide="move-horizontal" class="w-4 h-4"></i>
+              </div>
+            </div>
+
+            <!-- Brush cursor ring preview -->
+            <div id="brush-cursor" class="hidden absolute rounded-full border-2 pointer-events-none z-30 -translate-x-1/2 -translate-y-1/2 shadow-[0_0_0_1px_rgba(0,0,0,0.65)]"></div>
+          </div>
+        </div>
+
+        <!-- Batch Filmstrip (Multi-images) -->
+        <div id="batch-bar" class="hidden bg-white dark:bg-[#12151E] border border-slate-200 dark:border-white/10 rounded-2xl p-3 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span id="batch-count-label" class="font-semibold text-slate-600 dark:text-slate-300">File de traitement</span>
+            <button onclick="clearAllItems()" class="text-[11px] text-rose-500 hover:underline">Tout vider</button>
+          </div>
+          <div id="batch-thumbs" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+        </div>
+      </div>
+
+      <!-- RIGHT SIDEBAR: BACKGROUNDS, FINISHES & EXPORT -->
+      <aside class="lg:col-span-4 space-y-4">
+
+        <!-- Background Options -->
+        <div class="bg-white dark:bg-[#12151E] border border-slate-200 dark:border-white/10 rounded-2xl p-4 space-y-4 shadow-sm">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-2">
+            <i data-lucide="palette" class="w-4 h-4 text-violet-500"></i> Nouveau fond
+          </h3>
+
+          <!-- Background Mode Pills -->
+          <div class="grid grid-cols-3 gap-1.5 text-xs">
+            <button data-bgmode="transparent" onclick="setBgMode('transparent')" class="bgmode-btn px-2.5 py-2 rounded-xl border font-medium transition">Transparent</button>
+            <button data-bgmode="color" onclick="setBgMode('color')" class="bgmode-btn px-2.5 py-2 rounded-xl border font-medium transition">Couleur</button>
+            <button data-bgmode="gradient" onclick="setBgMode('gradient')" class="bgmode-btn px-2.5 py-2 rounded-xl border font-medium transition">Dégradé</button>
+            <button data-bgmode="blur" onclick="setBgMode('blur')" class="bgmode-btn px-2.5 py-2 rounded-xl border font-medium transition">Flou fond</button>
+            <label class="col-span-2 bgmode-btn px-2.5 py-2 rounded-xl border font-medium transition cursor-pointer flex items-center justify-center gap-1.5" data-bgmode="image">
+              <i data-lucide="image" class="w-3.5 h-3.5"></i> Image perso
+              <input type="file" accept="image/*" class="hidden" onchange="handleCustomBgImage(event)" />
+            </label>
+          </div>
+
+          <!-- Solid Color Swatches -->
+          <div id="panel-bg-color" class="hidden space-y-2.5 pt-2 border-t border-slate-200 dark:border-white/10">
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="setBgColor('#FFFFFF')" class="w-7 h-7 rounded-full bg-white border border-slate-300 shadow-sm" title="Blanc pur"></button>
+              <button onclick="setBgColor('#0F172A')" class="w-7 h-7 rounded-full bg-slate-900 border border-white/20 shadow-sm" title="Noir studio"></button>
+              <button onclick="setBgColor('#F5F5F4')" class="w-7 h-7 rounded-full bg-stone-100 border border-slate-300 shadow-sm" title="Gris doux"></button>
+              <button onclick="setBgColor('#FEF3C7')" class="w-7 h-7 rounded-full bg-amber-100 border border-amber-300 shadow-sm" title="Crème"></button>
+              <button onclick="setBgColor('#DBEAFE')" class="w-7 h-7 rounded-full bg-blue-100 border border-blue-300 shadow-sm" title="Bleu ciel"></button>
+              <button onclick="setBgColor('#FCE7F3')" class="w-7 h-7 rounded-full bg-pink-100 border border-pink-300 shadow-sm" title="Rose pastel"></button>
+              <label class="flex items-center gap-1.5 ml-auto text-[11px] text-slate-500 cursor-pointer">
+                <span>Libre</span>
+                <input id="bg-color-picker" type="color" value="#FFFFFF" oninput="setBgColor(this.value)" class="w-7 h-7 rounded-lg border-0 bg-transparent cursor-pointer" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Gradient Swatches -->
+          <div id="panel-bg-gradient" class="hidden pt-2 border-t border-slate-200 dark:border-white/10">
+            <div class="grid grid-cols-5 gap-2">
+              <button onclick="setBgGradient(['#8B5CF6','#EC4899'])" class="h-8 rounded-xl border border-white/15" style="background:linear-gradient(135deg,#8B5CF6,#EC4899)"></button>
+              <button onclick="setBgGradient(['#06B6D4','#3B82F6'])" class="h-8 rounded-xl border border-white/15" style="background:linear-gradient(135deg,#06B6D4,#3B82F6)"></button>
+              <button onclick="setBgGradient(['#F59E0B','#EF4444'])" class="h-8 rounded-xl border border-white/15" style="background:linear-gradient(135deg,#F59E0B,#EF4444)"></button>
+              <button onclick="setBgGradient(['#10B981','#0EA5E9'])" class="h-8 rounded-xl border border-white/15" style="background:linear-gradient(135deg,#10B981,#0EA5E9)"></button>
+              <button onclick="setBgGradient(['#1E293B','#090D16'])" class="h-8 rounded-xl border border-white/15" style="background:linear-gradient(135deg,#1E293B,#090D16)"></button>
+            </div>
+          </div>
+
+          <!-- Blur Slider -->
+          <div id="panel-bg-blur" class="hidden space-y-1.5 pt-2 border-t border-slate-200 dark:border-white/10">
+            <div class="flex justify-between text-[11px] text-slate-400">
+              <span>Intensité du flou (bokeh)</span>
+              <span id="blur-val-label" class="font-mono">14px</span>
+            </div>
+            <input id="blur-range" type="range" min="4" max="36" value="14" oninput="setBlurAmount(this.value)" class="w-full accent-violet-500" />
+          </div>
+
+          <!-- Finishes (Trim + Shadow) -->
+          <div class="pt-3 border-t border-slate-200 dark:border-white/10 space-y-2.5 text-xs">
+            <label class="flex items-center justify-between cursor-pointer">
+              <span class="flex items-center gap-2">
+                <i data-lucide="crop" class="w-4 h-4 text-slate-400"></i>
+                <span>Recadrage auto (Trim)</span>
+              </span>
+              <input id="opt-trim" type="checkbox" onchange="toggleOption('trim', this.checked)" class="w-4 h-4 accent-violet-600 rounded" />
+            </label>
+            <label class="flex items-center justify-between cursor-pointer">
+              <span class="flex items-center gap-2">
+                <i data-lucide="sun-dim" class="w-4 h-4 text-slate-400"></i>
+                <span>Ombre portée studio</span>
+              </span>
+              <input id="opt-shadow" type="checkbox" onchange="toggleOption('shadow', this.checked)" class="w-4 h-4 accent-violet-600 rounded" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Export Card -->
+        <div class="bg-white dark:bg-[#12151E] border border-slate-200 dark:border-white/10 rounded-2xl p-4 space-y-3.5 shadow-sm">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-2">
+              <i data-lucide="download" class="w-4 h-4 text-violet-500"></i> Export
+            </h3>
+            <div class="flex items-center gap-1 bg-slate-100 dark:bg-white/5 p-1 rounded-xl text-[11px] font-mono">
+              <button data-fmt="png" onclick="setExportFormat('png')" class="fmt-btn px-2 py-1 rounded-lg font-semibold transition">PNG</button>
+              <button data-fmt="webp" onclick="setExportFormat('webp')" class="fmt-btn px-2 py-1 rounded-lg font-semibold transition">WebP</button>
+              <button data-fmt="jpeg" onclick="setExportFormat('jpeg')" class="fmt-btn px-2 py-1 rounded-lg font-semibold transition">JPG</button>
+            </div>
+          </div>
+
+          <button id="btn-download-current" onclick="downloadCurrentImage()" class="w-full py-3 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white text-xs font-semibold shadow-lg shadow-violet-600/25 flex items-center justify-center gap-2 transition">
+            <i data-lucide="download" class="w-4 h-4"></i> Télécharger l'image
+          </button>
+
+          <button id="btn-copy-current" onclick="copyCurrentImage()" class="w-full py-2.5 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-200 dark:border-white/10 text-xs font-semibold flex items-center justify-center gap-2 transition">
+            <i data-lucide="copy" class="w-4 h-4 text-violet-400"></i> Copier l'image (presse-papiers)
+          </button>
+
+          <button id="btn-download-zip" onclick="downloadAllAsZip()" class="hidden w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-2 transition">
+            <i data-lucide="archive" class="w-4 h-4"></i> Tout télécharger en .ZIP (<span id="zip-count">0</span>)
+          </button>
+        </div>
+
+        <!-- Mobile Model Quality Switch -->
+        <div class="sm:hidden bg-white dark:bg-[#12151E] border border-slate-200 dark:border-white/10 rounded-2xl p-3.5 flex items-center justify-between gap-2 text-xs">
+          <span class="text-slate-400">Qualité IA :</span>
+          <select id="model-quality-mobile" onchange="updateModelQuality(this.value)" class="rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 px-2.5 py-1.5 outline-none">
+            <option value="isnet_fp16" selected>Haute précision (~80 Mo)</option>
+            <option value="isnet_quint8">Rapide (~40 Mo)</option>
+            <option value="isnet">Ultra (~160 Mo)</option>
+          </select>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <!-- ==================== TOAST NOTIFICATION ==================== -->
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold shadow-2xl flex items-center gap-2">
+    <span id="toast-text"></span>
+  </div>
+
+  <!-- ==================== APPLICATION SCRIPT ==================== -->
+  <script>
+    // 1. Lazy loader for @imgly/background-removal (100% local WASM / ONNX, no API key)
+    let bgRemoveModule = null;
+    async function getBgRemovalFn() {
+      if (bgRemoveModule) return bgRemoveModule;
+      const cdnUrls = [
+        'https://esm.sh/@imgly/background-removal@1.5.5',
+        'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.5.5/+esm'
+      ];
+      let lastError = null;
+      for (const url of cdnUrls) {
+        try {
+          const mod = await import(url);
+          const fn = mod.removeBackground || mod.default;
+          if (typeof fn === 'function') {
+            bgRemoveModule = fn;
+            return fn;
+          }
+        } catch (err) {
+          lastError = err;
+        }
+      }
+      throw lastError || new Error("Impossible de charger le moteur IA local.");
+    }
+
+    // 2. State
+    const state = {
+      theme: 'dark',
+      modelQuality: 'isnet_fp16',
+      items: [], // { id, name, file, originalUrl, originalImg, cutoutUrl, cutoutImg, maskCanvas, cutoutCanvas, maskHistory, status, errorMsg, width, height }
+      activeId: null,
+      compareMode: true,
+      comparePos: 50,
+      brushTool: 'none', // 'none' | 'restore' | 'erase'
+      brushSize: 44,
+      brushSoftness: 35,
+      bgMode: 'transparent', // 'transparent' | 'color' | 'gradient' | 'blur' | 'image'
+      bgColor: '#FFFFFF',
+      bgGradient: ['#8B5CF6', '#EC4899'],
+      bgImage: null,
+      blurAmount: 14,
+      trim: false,
+      shadow: false,
+      exportFormat: 'png',
+      isQueueRunning: false
+    };
+
+    // 3. Helpers
+    let toastTimer = null;
+    function showToast(msg) {
+      const box = document.getElementById('toast');
+      const txt = document.getElementById('toast-text');
+      if (!box || !txt) return;
+      txt.textContent = msg;
+      box.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => box.classList.add('hidden'), 2600);
+    }
+
+    function loadImageElement(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = (e) => reject(e);
+        img.src = src;
+      });
+    }
+
+    function getActiveItem() {
+      return state.items.find(i => i.id === state.activeId) || state.items[0] || null;
+    }
+
+    // 4. Theme
+    function applyTheme() {
+      const isDark = state.theme === 'dark';
+      document.documentElement.classList.toggle('dark', isDark);
+      const icon = document.getElementById('theme-icon');
+      if (icon) icon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function toggleTheme() {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      try { localStorage.setItem('cutstudio_theme', state.theme); } catch (_) {}
+      applyTheme();
+    }
+
+    // 5. File Ingestion (Input, Drop, Paste)
+    function handleFilesInput(event) {
+      const files = Array.from(event.target.files || []);
+      if (files.length) addImageFiles(files);
+      event.target.value = '';
+    }
+
+    async function addImageFiles(files) {
+      const imageFiles = files.filter(f => f && f.type && f.type.startsWith('image/'));
+      if (!imageFiles.length) {
+        showToast('Sélectionne au moins une image (PNG, JPG, WebP)');
+        return;
+      }
+
+      let firstNewId = null;
+      for (const file of imageFiles) {
+        const url = URL.createObjectURL(file);
+        try {
+          const img = await loadImageElement(url);
+          const item = {
+            id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            name: file.name || `image-${state.items.length + 1}.png`,
+            file,
+            originalUrl: url,
+            originalImg: img,
+            cutoutUrl: '',
+            cutoutImg: null,
+            maskCanvas: null,
+            cutoutCanvas: null,
+            maskHistory: [],
+            status: 'pending',
+            errorMsg: '',
+            width: img.naturalWidth,
+            height: img.naturalHeight
+          };
+          state.items.push(item);
+          if (!firstNewId) firstNewId = item.id;
+        } catch (err) {
+          URL.revokeObjectURL(url);
+        }
+      }
+
+      if (firstNewId) {
+        state.activeId = firstNewId;
+        state.brushTool = 'none';
+      }
+
+      updateWorkspaceVisibility();
+      renderBatchBar();
+      renderActiveStage();
+      processQueue();
+    }
+
+    // 6. AI Background Removal Queue
+    async function processQueue() {
+      if (state.isQueueRunning) return;
+      state.isQueueRunning = true;
+
+      try {
+        while (true) {
+          const next = state.items.find(i => i.status === 'pending');
+          if (!next) break;
+          await processSingleItem(next);
+        }
+      } finally {
+        state.isQueueRunning = false;
+      }
+    }
+
+    async function processSingleItem(item) {
+      item.status = 'processing';
+      item.errorMsg = '';
+      renderBatchBar();
+      if (state.activeId === item.id) {
+        showProcessingOverlay(true, 'Chargement du modèle IA local...', 'Téléchargement unique mis en cache', 12);
+      }
+
+      try {
+        const removeBackground = await getBgRemovalFn();
+        const resultBlob = await removeBackground(item.file, {
+          model: state.modelQuality,
+          progress: (key, current, total) => {
+            if (state.activeId !== item.id) return;
+            const pct = total > 0 ? Math.min(96, Math.max(10, Math.round((current / total) * 100))) : 55;
+            const isFetch = String(key || '').toLowerCase().includes('fetch');
+            showProcessingOverlay(
+              true,
+              isFetch ? 'Téléchargement du modèle IA...' : 'Détourage en cours...',
+              isFetch ? 'Mis en cache une seule fois sur ton appareil' : 'Découpage précis du sujet',
+              pct
+            );
+          }
+        });
+
+        const cutoutUrl = URL.createObjectURL(resultBlob);
+        const cutoutImg = await loadImageElement(cutoutUrl);
+
+        if (item.cutoutUrl) URL.revokeObjectURL(item.cutoutUrl);
+        item.cutoutUrl = cutoutUrl;
+        item.cutoutImg = cutoutImg;
+        initItemMask(item);
+        item.status = 'done';
+
+        renderBatchBar();
+        if (state.activeId === item.id) {
+          renderActiveStage();
+        }
+        showToast(`Détourage terminé : ${item.name}`);
+      } catch (err) {
+        console.error('Background removal error:', err);
+        item.status = 'error';
+        item.errorMsg = err?.message || 'Erreur de détourage IA';
+        renderBatchBar();
+        if (state.activeId === item.id) {
+          showProcessingOverlay(false);
+          renderActiveStage();
+        }
+        showToast(`Erreur IA : ${item.errorMsg}`);
+      }
+    }
+
+    function reprocessCurrentItem() {
+      const item = getActiveItem();
+      if (!item || item.status === 'processing') return;
+      state.brushTool = 'none';
+      item.status = 'pending';
+      renderBatchBar();
+      renderActiveStage();
+      processQueue();
+    }
+
+    // 7. Canvas Compositing & Manual Retouch Mask Engine
+    function initItemMask(item) {
+      if (!item || !item.originalImg || !item.cutoutImg) return;
+      const w = item.originalImg.naturalWidth;
+      const h = item.originalImg.naturalHeight;
+
+      const maskCanvas = document.createElement('canvas');
+      maskCanvas.width = w;
+      maskCanvas.height = h;
+      maskCanvas.getContext('2d').drawImage(item.cutoutImg, 0, 0, w, h);
+
+      const cutoutCanvas = document.createElement('canvas');
+      cutoutCanvas.width = w;
+      cutoutCanvas.height = h;
+
+      item.maskCanvas = maskCanvas;
+      item.cutoutCanvas = cutoutCanvas;
+      item.maskHistory = [];
+      rebuildCutoutFromMask(item);
+    }
+
+    function rebuildCutoutFromMask(item) {
+      if (!item || !item.cutoutCanvas || !item.maskCanvas || !item.originalImg) return;
+      const w = item.cutoutCanvas.width;
+      const h = item.cutoutCanvas.height;
+      const ctx = item.cutoutCanvas.getContext('2d');
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(item.originalImg, 0, 0, w, h);
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.drawImage(item.maskCanvas, 0, 0, w, h);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    function saveMaskUndoSnapshot(item) {
+      if (!item || !item.maskCanvas) return;
+      const snap = document.createElement('canvas');
+      snap.width = item.maskCanvas.width;
+      snap.height = item.maskCanvas.height;
+      snap.getContext('2d').drawImage(item.maskCanvas, 0, 0);
+      item.maskHistory.push(snap);
+      if (item.maskHistory.length > 15) item.maskHistory.shift();
+      updateBrushToolbarUI();
+    }
+
+    function undoBrushStroke() {
+      const item = getActiveItem();
+      if (!item || !item.maskCanvas || !item.maskHistory.length) return;
+      const prev = item.maskHistory.pop();
+      const ctx = item.maskCanvas.getContext('2d');
+      ctx.clearRect(0, 0, item.maskCanvas.width, item.maskCanvas.height);
+      ctx.drawImage(prev, 0, 0);
+      rebuildCutoutFromMask(item);
+      renderActiveStage();
+      updateBrushToolbarUI();
+      showToast('Retouche annulée');
+    }
+
+    function resetBrushMask() {
+      const item = getActiveItem();
+      if (!item || !item.cutoutImg) return;
+      initItemMask(item);
+      renderActiveStage();
+      updateBrushToolbarUI();
+      showToast('Masque IA d’origine restauré');
+    }
+
+    function setBrushTool(tool) {
+      const item = getActiveItem();
+      if (tool !== 'none' && (!item || item.status !== 'done')) {
+        showToast('Attends la fin du détourage avant de retoucher');
+        return;
+      }
+      state.brushTool = state.brushTool === tool ? 'none' : tool;
+      if (state.brushTool !== 'none') {
+        state.compareMode = false;
+        if (state.trim) {
+          state.trim = false;
+          const trimEl = document.getElementById('opt-trim');
+          if (trimEl) trimEl.checked = false;
+        }
+      }
+      renderActiveStage();
+      updateBrushToolbarUI();
+    }
+
+    function updateBrushSize(val) {
+      state.brushSize = Number(val) || 44;
+      document.getElementById('brush-size-label').textContent = `${state.brushSize}px`;
+    }
+
+    function updateBrushSoftness(val) {
+      state.brushSoftness = Number(val) || 0;
+    }
+
+    function updateBrushToolbarUI() {
+      const bar = document.getElementById('brush-toolbar');
+      const badge = document.getElementById('brush-mode-badge');
+      const undoBtn = document.getElementById('btn-brush-undo');
+      const btnRes = document.getElementById('btn-tool-restore');
+      const btnEra = document.getElementById('btn-tool-erase');
+      const stage = document.getElementById('compare-stage');
+      const cursor = document.getElementById('brush-cursor');
+
+      const active = state.brushTool !== 'none';
+      if (bar) bar.classList.toggle('hidden', !active);
+      if (stage) stage.style.cursor = active ? 'none' : (state.compareMode && !state.trim ? 'ew-resize' : 'default');
+      if (!active && cursor) cursor.classList.add('hidden');
+
+      if (btnRes) {
+        btnRes.className = `px-2.5 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition ${
+          state.brushTool === 'restore'
+            ? 'bg-emerald-600 border-emerald-500 text-white shadow-sm'
+            : 'bg-slate-100 dark:bg-white/5 hover:bg-emerald-500/15 border-slate-200 dark:border-white/10'
+        }`;
+      }
+      if (btnEra) {
+        btnEra.className = `px-2.5 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition ${
+          state.brushTool === 'erase'
+            ? 'bg-rose-600 border-rose-500 text-white shadow-sm'
+            : 'bg-slate-100 dark:bg-white/5 hover:bg-rose-500/15 border-slate-200 dark:border-white/10'
+        }`;
+      }
+
+      if (badge && active) {
+        if (state.brushTool === 'restore') {
+          badge.className = 'font-semibold text-emerald-500 dark:text-emerald-400 flex items-center gap-1.5';
+          badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span> Mode Restaurer (peins la zone à remettre)';
+        } else {
+          badge.className = 'font-semibold text-rose-500 dark:text-rose-400 flex items-center gap-1.5';
+          badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-rose-400"></span> Mode Effacer (peins la zone à retirer)';
+        }
+      }
+
+      const item = getActiveItem();
+      if (undoBtn) undoBtn.disabled = !(item && item.maskHistory && item.maskHistory.length > 0);
+    }
+
+    function paintBrushDab(item, cx, cy, radiusPx) {
+      if (!item || !item.maskCanvas) return;
+      const ctx = item.maskCanvas.getContext('2d');
+      ctx.save();
+      ctx.globalCompositeOperation = state.brushTool === 'erase' ? 'destination-out' : 'source-over';
+
+      const softRatio = Math.max(0, Math.min(0.95, state.brushSoftness / 100));
+      const innerR = radiusPx * (1 - softRatio);
+      const grad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, radiusPx);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function paintBrushSegment(item, x0, y0, x1, y1, radiusPx) {
+      const dist = Math.hypot(x1 - x0, y1 - y0);
+      const step = Math.max(2, radiusPx * 0.28);
+      const steps = Math.max(1, Math.ceil(dist / step));
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        paintBrushDab(item, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, radiusPx);
+      }
+      rebuildCutoutFromMask(item);
+      const canvas = document.getElementById('result-canvas');
+      if (canvas) composeItemToCanvas(item, canvas);
+    }
+
+    function getTrimBounds(src) {
+      const sw = src.naturalWidth || src.width;
+      const sh = src.naturalHeight || src.height;
+      const c = document.createElement('canvas');
+      c.width = sw;
+      c.height = sh;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(src, 0, 0);
+      const { data, width, height } = ctx.getImageData(0, 0, c.width, c.height);
+
+      let minX = width, minY = height, maxX = 0, maxY = 0;
+      let found = false;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const alpha = data[(y * width + x) * 4 + 3];
+          if (alpha > 12) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+            found = true;
+          }
+        }
+      }
+      if (!found) return { x: 0, y: 0, w: width, h: height };
+      const pad = Math.round(Math.max(width, height) * 0.02);
+      const x = Math.max(0, minX - pad);
+      const y = Math.max(0, minY - pad);
+      const w = Math.min(width - x, (maxX - minX + 1) + pad * 2);
+      const h = Math.min(height - y, (maxY - minY + 1) + pad * 2);
+      return { x, y, w, h };
+    }
+
+    function composeItemToCanvas(item, targetCanvas) {
+      const src = item?.cutoutCanvas || item?.cutoutImg;
+      if (!item || !src) return;
+      const sw = src.naturalWidth || src.width;
+      const sh = src.naturalHeight || src.height;
+      const bounds = state.trim
+        ? getTrimBounds(src)
+        : { x: 0, y: 0, w: sw, h: sh };
+
+      targetCanvas.width = bounds.w;
+      targetCanvas.height = bounds.h;
+      const ctx = targetCanvas.getContext('2d');
+      ctx.clearRect(0, 0, bounds.w, bounds.h);
+
+      // 1. Background layer
+      if (state.bgMode === 'color') {
+        ctx.fillStyle = state.bgColor;
+        ctx.fillRect(0, 0, bounds.w, bounds.h);
+      } else if (state.bgMode === 'gradient') {
+        const g = ctx.createLinearGradient(0, 0, bounds.w, bounds.h);
+        g.addColorStop(0, state.bgGradient[0]);
+        g.addColorStop(1, state.bgGradient[1]);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, bounds.w, bounds.h);
+      } else if (state.bgMode === 'blur' && item.originalImg) {
+        ctx.save();
+        ctx.filter = `blur(${state.blurAmount}px)`;
+        const bleed = state.blurAmount * 2;
+        ctx.drawImage(
+          item.originalImg,
+          bounds.x, bounds.y, bounds.w, bounds.h,
+          -bleed, -bleed, bounds.w + bleed * 2, bounds.h + bleed * 2
+        );
+        ctx.restore();
+      } else if (state.bgMode === 'image' && state.bgImage) {
+        // Cover fit
+        const ir = state.bgImage.naturalWidth / state.bgImage.naturalHeight;
+        const cr = bounds.w / bounds.h;
+        let dw = bounds.w, dh = bounds.h, dx = 0, dy = 0;
+        if (ir > cr) {
+          dw = bounds.h * ir;
+          dx = (bounds.w - dw) / 2;
+        } else {
+          dh = bounds.w / ir;
+          dy = (bounds.h - dh) / 2;
+        }
+        ctx.drawImage(state.bgImage, dx, dy, dw, dh);
+      } else if (state.exportFormat === 'jpeg') {
+        // JPG doesn't support alpha -> white fallback on export
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, bounds.w, bounds.h);
+      }
+
+      // 2. Subject layer (with optional studio drop shadow)
+      ctx.save();
+      if (state.shadow) {
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+        ctx.shadowBlur = Math.max(18, Math.round(Math.max(bounds.w, bounds.h) * 0.032));
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = Math.max(8, Math.round(bounds.h * 0.016));
+      }
+      ctx.drawImage(src, bounds.x, bounds.y, bounds.w, bounds.h, 0, 0, bounds.w, bounds.h);
+      ctx.restore();
+    }
+
+    // 8. Stage Rendering
+    function showProcessingOverlay(visible, title = '', sub = '', pct = 0) {
+      const ov = document.getElementById('processing-overlay');
+      if (!ov) return;
+      ov.classList.toggle('hidden', !visible);
+      if (title) document.getElementById('progress-title').textContent = title;
+      if (sub) document.getElementById('progress-sub').textContent = sub;
+      if (pct) document.getElementById('progress-bar').style.width = `${pct}%`;
+    }
+
+    function updateWorkspaceVisibility() {
+      const hasItems = state.items.length > 0;
+      document.getElementById('empty-dropzone').classList.toggle('hidden', hasItems);
+      document.getElementById('studio-workspace').classList.toggle('hidden', !hasItems);
+    }
+
+    function renderActiveStage() {
+      const item = getActiveItem();
+      if (!item) return;
+
+      document.getElementById('active-filename').textContent = item.name;
+      document.getElementById('active-dimensions').textContent = `${item.width} × ${item.height}`;
+
+      const canvas = document.getElementById('result-canvas');
+      const beforeLayer = document.getElementById('before-layer');
+      const beforeImg = document.getElementById('before-img');
+      const divider = document.getElementById('compare-divider');
+      const afterBadge = document.getElementById('badge-after');
+
+      if (item.status !== 'done' || !item.cutoutImg) {
+        canvas.width = item.width;
+        canvas.height = item.height;
+        canvas.getContext('2d').drawImage(item.originalImg, 0, 0);
+        beforeLayer.classList.add('hidden');
+        divider.classList.add('hidden');
+        afterBadge.classList.add('hidden');
+        if (item.status === 'processing' || item.status === 'pending') {
+          showProcessingOverlay(true, 'Détourage IA en cours...', 'Traitement local sur ton appareil', 35);
+        } else {
+          showProcessingOverlay(false);
+        }
+        updateControlsUI();
+        updateBrushToolbarUI();
+        return;
+      }
+
+      showProcessingOverlay(false);
+      composeItemToCanvas(item, canvas);
+
+      // Update compare slider (disabled automatically if trim or brush tool is active)
+      const canCompare = state.compareMode && !state.trim && state.brushTool === 'none';
+      beforeLayer.classList.toggle('hidden', !canCompare);
+      divider.classList.toggle('hidden', !canCompare);
+      afterBadge.classList.toggle('hidden', !canCompare);
+
+      if (canCompare) {
+        beforeImg.src = item.originalUrl;
+        applyComparePosition(state.comparePos);
+      }
+
+      updateControlsUI();
+      updateBrushToolbarUI();
+    }
+
+    function applyComparePosition(pct) {
+      state.comparePos = Math.max(0, Math.min(100, pct));
+      const beforeLayer = document.getElementById('before-layer');
+      const divider = document.getElementById('compare-divider');
+      if (beforeLayer) beforeLayer.style.clipPath = `inset(0 ${100 - state.comparePos}% 0 0)`;
+      if (divider) divider.style.left = `${state.comparePos}%`;
+    }
+
+    function toggleCompareMode() {
+      if (state.brushTool !== 'none') state.brushTool = 'none';
+      if (state.trim) {
+        state.trim = false;
+        document.getElementById('opt-trim').checked = false;
+      }
+      state.compareMode = !state.compareMode;
+      renderActiveStage();
+    }
+
+    // 9. Batch Bar
+    function renderBatchBar() {
+      const bar = document.getElementById('batch-bar');
+      const thumbs = document.getElementById('batch-thumbs');
+      const zipBtn = document.getElementById('btn-download-zip');
+      const zipCount = document.getElementById('zip-count');
+
+      const doneItems = state.items.filter(i => i.status === 'done');
+      if (zipBtn && zipCount) {
+        zipBtn.classList.toggle('hidden', doneItems.length < 2);
+        zipCount.textContent = doneItems.length;
+      }
+
+      if (state.items.length < 2) {
+        bar.classList.add('hidden');
+        return;
+      }
+      bar.classList.remove('hidden');
+      document.getElementById('batch-count-label').textContent = `Lot : ${doneItems.length} / ${state.items.length} détourée(s)`;
+
+      thumbs.innerHTML = state.items.map(item => {
+        const active = item.id === state.activeId;
+        const badge = item.status === 'done'
+          ? '<span class="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[9px] font-bold">✓</span>'
+          : item.status === 'error'
+            ? '<span class="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-rose-500 text-white flex items-center justify-center text-[9px] font-bold">!</span>'
+            : '<span class="absolute inset-0 bg-slate-950/60 flex items-center justify-center"><span class="w-4 h-4 border-2 border-violet-400 border-t-transparent rounded-full animate-spin"></span></span>';
+        return `
+          <button onclick="selectItem('${item.id}')" class="relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border-2 checkerboard transition ${
+            active ? 'border-violet-500 ring-2 ring-violet-500/35' : 'border-transparent opacity-75 hover:opacity-100'
+          }" title="${item.name}">
+            <img src="${item.cutoutUrl || item.originalUrl}" class="w-full h-full object-cover" alt="" />
+            ${badge}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectItem(id) {
+      state.activeId = id;
+      state.brushTool = 'none';
+      renderBatchBar();
+      renderActiveStage();
+    }
+
+    function removeCurrentItem() {
+      const item = getActiveItem();
+      if (!item) return;
+      if (item.originalUrl) URL.revokeObjectURL(item.originalUrl);
+      if (item.cutoutUrl) URL.revokeObjectURL(item.cutoutUrl);
+      state.items = state.items.filter(i => i.id !== item.id);
+      state.activeId = state.items[0]?.id || null;
+      state.brushTool = 'none';
+      updateWorkspaceVisibility();
+      renderBatchBar();
+      renderActiveStage();
+    }
+
+    function clearAllItems() {
+      state.items.forEach(item => {
+        if (item.originalUrl) URL.revokeObjectURL(item.originalUrl);
+        if (item.cutoutUrl) URL.revokeObjectURL(item.cutoutUrl);
+      });
+      state.items = [];
+      state.activeId = null;
+      state.brushTool = 'none';
+      updateWorkspaceVisibility();
+      renderBatchBar();
+    }
+
+    // 10. Controls (Background, Finishes, Export Format, Quality)
+    function updateControlsUI() {
+      document.querySelectorAll('.bgmode-btn').forEach(btn => {
+        const active = btn.dataset.bgmode === state.bgMode;
+        btn.className = `bgmode-btn px-2.5 py-2 rounded-xl border text-xs font-medium transition ${
+          btn.dataset.bgmode === 'image' ? 'col-span-2 cursor-pointer flex items-center justify-center gap-1.5 ' : ''
+        }${
+          active
+            ? 'bg-violet-600 border-violet-500 text-white shadow-sm'
+            : 'bg-slate-50 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-violet-400/50'
+        }`;
+      });
+
+      document.getElementById('panel-bg-color').classList.toggle('hidden', state.bgMode !== 'color');
+      document.getElementById('panel-bg-gradient').classList.toggle('hidden', state.bgMode !== 'gradient');
+      document.getElementById('panel-bg-blur').classList.toggle('hidden', state.bgMode !== 'blur');
+
+      document.querySelectorAll('.fmt-btn').forEach(btn => {
+        const active = btn.dataset.fmt === state.exportFormat;
+        btn.className = `fmt-btn px-2 py-1 rounded-lg font-semibold transition ${
+          active ? 'bg-violet-600 text-white' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+        }`;
+      });
+
+      const cmpBtn = document.getElementById('btn-toggle-compare');
+      if (cmpBtn) {
+        const active = state.compareMode && !state.trim && state.brushTool === 'none';
+        cmpBtn.className = `px-2.5 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition ${
+          active
+            ? 'bg-violet-500/15 border-violet-500/40 text-violet-600 dark:text-violet-300'
+            : 'bg-slate-100 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-500'
+        }`;
+      }
+    }
+
+    function setBgMode(mode) {
+      state.bgMode = mode;
+      renderActiveStage();
+    }
+
+    function setBgColor(hex) {
+      state.bgMode = 'color';
+      state.bgColor = hex;
+      const picker = document.getElementById('bg-color-picker');
+      if (picker) picker.value = hex;
+      renderActiveStage();
+    }
+
+    function setBgGradient(colors) {
+      state.bgMode = 'gradient';
+      state.bgGradient = colors;
+      renderActiveStage();
+    }
+
+    function setBlurAmount(val) {
+      state.blurAmount = Number(val) || 14;
+      document.getElementById('blur-val-label').textContent = `${state.blurAmount}px`;
+      renderActiveStage();
+    }
+
+    async function handleCustomBgImage(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      try {
+        state.bgImage = await loadImageElement(url);
+        state.bgMode = 'image';
+        renderActiveStage();
+        showToast('Image de fond appliquée ✓');
+      } catch (e) {
+        showToast("Impossible de charger l'image de fond");
+      }
+      event.target.value = '';
+    }
+
+    function toggleOption(key, val) {
+      state[key] = Boolean(val);
+      if (key === 'trim' && state.trim && state.brushTool !== 'none') {
+        state.brushTool = 'none';
+      }
+      renderActiveStage();
+    }
+
+    function setExportFormat(fmt) {
+      state.exportFormat = fmt;
+      renderActiveStage();
+    }
+
+    function updateModelQuality(val) {
+      state.modelQuality = val;
+      const s1 = document.getElementById('model-quality');
+      const s2 = document.getElementById('model-quality-mobile');
+      if (s1) s1.value = val;
+      if (s2) s2.value = val;
+      const labels = {
+        isnet_quint8: 'Mode Rapide activé',
+        isnet_fp16: 'Mode Haute précision activé',
+        isnet: 'Mode Ultra activé'
+      };
+      showToast(`${labels[val] || 'Qualité mise à jour'} — clique sur ↻ pour relancer`);
+    }
+
+    // 11. Export (Single Download, Clipboard Copy, Batch ZIP)
+    function canvasToBlob(canvas, mime, quality = 0.94) {
+      return new Promise(resolve => canvas.toBlob(resolve, mime, quality));
+    }
+
+    function getMimeAndExt() {
+      if (state.exportFormat === 'webp') return { mime: 'image/webp', ext: 'webp' };
+      if (state.exportFormat === 'jpeg') return { mime: 'image/jpeg', ext: 'jpg' };
+      return { mime: 'image/png', ext: 'png' };
+    }
+
+    async function downloadCurrentImage() {
+      const item = getActiveItem();
+      if (!item || item.status !== 'done') {
+        showToast('Attends la fin du détourage');
+        return;
+      }
+      const outCanvas = document.createElement('canvas');
+      composeItemToCanvas(item, outCanvas);
+      const { mime, ext } = getMimeAndExt();
+      const blob = await canvasToBlob(outCanvas, mime);
+      const baseName = item.name.replace(/\.[^.]+$/, '');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${baseName}-cutstudio.${ext}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      showToast(`Téléchargé : ${baseName}-cutstudio.${ext}`);
+    }
+
+    async function copyCurrentImage() {
+      const item = getActiveItem();
+      if (!item || item.status !== 'done') {
+        showToast('Attends la fin du détourage');
+        return;
+      }
+      try {
+        const outCanvas = document.createElement('canvas');
+        composeItemToCanvas(item, outCanvas);
+        const blob = await canvasToBlob(outCanvas, 'image/png');
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        showToast('Image copiée dans le presse-papiers ✓');
+      } catch (e) {
+        showToast('Copie bloquée par ce navigateur — utilise Télécharger');
+      }
+    }
+
+    async function downloadAllAsZip() {
+      const doneItems = state.items.filter(i => i.status === 'done');
+      if (!doneItems.length || !window.JSZip) return;
+
+      showToast(`Préparation du ZIP (${doneItems.length} images)...`);
+      const zip = new JSZip();
+      const { mime, ext } = getMimeAndExt();
+
+      for (const item of doneItems) {
+        const c = document.createElement('canvas');
+        composeItemToCanvas(item, c);
+        const blob = await canvasToBlob(c, mime);
+        const baseName = item.name.replace(/\.[^.]+$/, '');
+        zip.file(`${baseName}-cutstudio.${ext}`, blob);
+      }
+
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(zipBlob);
+      a.download = `cutstudio-lot-${doneItems.length}.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      showToast('Archive .ZIP téléchargée ✓');
+    }
+
+    // 12. Interactions (Compare drag, Brush Retouch, Global Drag & Drop, Global Cmd+V, Cmd+Z)
+    function initInteractions() {
+      const stage = document.getElementById('compare-stage');
+      const canvas = document.getElementById('result-canvas');
+      const cursor = document.getElementById('brush-cursor');
+      let draggingCompare = false;
+      let painting = false;
+      let lastPt = null;
+
+      const updateCompareFromClientX = (clientX) => {
+        const rect = stage.getBoundingClientRect();
+        if (!rect.width) return;
+        const pct = ((clientX - rect.left) / rect.width) * 100;
+        applyComparePosition(pct);
+      };
+
+      const getCanvasPoint = (clientX, clientY) => {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        return {
+          x: (clientX - rect.left) * scaleX,
+          y: (clientY - rect.top) * scaleY,
+          radiusPx: (state.brushSize / 2) * ((scaleX + scaleY) / 2)
+        };
+      };
+
+      const updateBrushCursor = (clientX, clientY) => {
+        if (!cursor || state.brushTool === 'none') return;
+        const stageRect = stage.getBoundingClientRect();
+        cursor.style.left = `${clientX - stageRect.left}px`;
+        cursor.style.top = `${clientY - stageRect.top}px`;
+        cursor.style.width = `${state.brushSize}px`;
+        cursor.style.height = `${state.brushSize}px`;
+        cursor.style.borderColor = state.brushTool === 'restore' ? '#34D399' : '#FB7185';
+        cursor.style.backgroundColor = state.brushTool === 'restore'
+          ? 'rgba(52, 211, 153, 0.16)'
+          : 'rgba(251, 113, 133, 0.16)';
+        cursor.classList.remove('hidden');
+      };
+
+      const startPointer = (clientX, clientY) => {
+        const item = getActiveItem();
+        if (state.brushTool !== 'none' && item && item.status === 'done') {
+          const pt = getCanvasPoint(clientX, clientY);
+          if (!pt) return;
+          saveMaskUndoSnapshot(item);
+          painting = true;
+          lastPt = pt;
+          paintBrushSegment(item, pt.x, pt.y, pt.x, pt.y, pt.radiusPx);
+          return;
+        }
+        if (state.compareMode && !state.trim) {
+          draggingCompare = true;
+          updateCompareFromClientX(clientX);
+        }
+      };
+
+      const movePointer = (clientX, clientY) => {
+        if (painting) {
+          const item = getActiveItem();
+          const pt = getCanvasPoint(clientX, clientY);
+          if (item && pt && lastPt) {
+            paintBrushSegment(item, lastPt.x, lastPt.y, pt.x, pt.y, pt.radiusPx);
+            lastPt = pt;
+          }
+          return;
+        }
+        if (draggingCompare) {
+          updateCompareFromClientX(clientX);
+        }
+      };
+
+      const endPointer = () => {
+        painting = false;
+        lastPt = null;
+        draggingCompare = false;
+      };
+
+      stage.addEventListener('mousedown', (e) => {
+        startPointer(e.clientX, e.clientY);
+      });
+      stage.addEventListener('mousemove', (e) => {
+        updateBrushCursor(e.clientX, e.clientY);
+      });
+      stage.addEventListener('mouseleave', () => {
+        if (cursor) cursor.classList.add('hidden');
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (painting || draggingCompare) movePointer(e.clientX, e.clientY);
+      });
+      window.addEventListener('mouseup', endPointer);
+
+      stage.addEventListener('touchstart', (e) => {
+        if (!e.touches.length) return;
+        e.preventDefault();
+        startPointer(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: false });
+      stage.addEventListener('touchmove', (e) => {
+        if (!e.touches.length) return;
+        if (painting || draggingCompare) {
+          e.preventDefault();
+          movePointer(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: false });
+      stage.addEventListener('touchend', endPointer);
+
+      // Cmd+Z / Ctrl+Z pour annuler la dernière retouche
+      document.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && state.brushTool !== 'none') {
+          e.preventDefault();
+          undoBrushStroke();
+        }
+      });
+
+      // Global Drag & Drop anywhere on the window
+      const dropCard = document.getElementById('drop-card');
+      window.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (dropCard) dropCard.classList.add('drop-active');
+      });
+      window.addEventListener('dragleave', (e) => {
+        if (e.relatedTarget === null && dropCard) dropCard.classList.remove('drop-active');
+      });
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        if (dropCard) dropCard.classList.remove('drop-active');
+        const files = Array.from(e.dataTransfer?.files || []);
+        if (files.length) addImageFiles(files);
+      });
+
+      // Global Cmd+V / Ctrl+V paste
+      document.addEventListener('paste', (e) => {
+        const items = e.clipboardData?.items;
+        if (!items) return;
+        const pastedFiles = [];
+        for (const it of items) {
+          if (it.type.startsWith('image/')) {
+            const f = it.getAsFile();
+            if (f) pastedFiles.push(f);
+          }
+        }
+        if (pastedFiles.length) {
+          addImageFiles(pastedFiles);
+        }
+      });
+    }
+
+    // 13. Bootstrap
+    window.onload = function () {
+      try {
+        const savedTheme = localStorage.getItem('cutstudio_theme');
+        if (savedTheme === 'light' || savedTheme === 'dark') state.theme = savedTheme;
+      } catch (_) {}
+      applyTheme();
+      updateControlsUI();
+      initInteractions();
+      if (window.lucide) lucide.createIcons();
+    };
+  </script>
+</body>
+</html>
